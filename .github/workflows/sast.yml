@@ -1,4 +1,4 @@
-name: Pipeline SAST
+name: Pipeline DevSecOps Completa
 
 on:
   push:
@@ -6,7 +6,11 @@ on:
   pull_request:
     branches: [ "main", "master" ]
 
+permissions:
+  contents: read
+
 jobs:
+  # ---------- Gate 1: SAST (Bloco 2, sem alteração) ----------
   semgrep:
     name: Analise de Seguranca
     runs-on: ubuntu-latest
@@ -23,3 +27,58 @@ jobs:
         run: |
           pip install semgrep
           semgrep scan --config="p/default" --error
+
+  # ---------- Gate 2: Trivy (dependencias + imagem) ----------
+  trivy:
+    name: Trivy - Dependencias e Imagem
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do codigo
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Trivy - dependencias (filesystem)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: app
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+      - name: Build da imagem Docker
+        run: docker build -t task-api:${{ github.sha }} app
+
+      - name: Trivy - imagem Docker
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: task-api:${{ github.sha }}
+          severity: CRITICAL
+          exit-code: "1"
+          ignore-unfixed: true
+
+  # ---------- Gate 3: Gitleaks (codigo + historico) ----------
+  gitleaks:
+    name: Gitleaks - Segredos
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout com historico completo
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+
+      - name: Executar Gitleaks
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks detect --source . --log-opts="--all" --redact -v --exit-code 1
+
+  # ---------- Deploy (so na main e so se todos os gates passarem) ----------
+  deploy:
+    name: Deploy - Render
+    needs: [semgrep, trivy, gitleaks]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Disparar Deploy Hook do Render
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: curl -fsS -X POST "$RENDER_DEPLOY_HOOK"
