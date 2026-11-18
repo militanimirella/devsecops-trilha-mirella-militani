@@ -28,7 +28,7 @@ jobs:
           pip install semgrep
           semgrep scan --config="p/default" --error
 
-  # ---------- Gate 2: Trivy (dependencias + imagem) ----------
+    # ---------- Gate 2: Trivy (dependencias + imagem) ----------
   trivy:
     name: Trivy - Dependencias e Imagem
     runs-on: ubuntu-latest
@@ -37,24 +37,19 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
 
       - name: Trivy - dependencias (filesystem)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: fs
-          scan-ref: app
-          severity: CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
+        run: |
+          docker run --rm -v "$PWD/app:/project" aquasec/trivy:0.57.1 \
+            fs --severity CRITICAL --exit-code 1 --ignore-unfixed /project
 
       - name: Build da imagem Docker
         run: docker build -t task-api:${{ github.sha }} app
 
       - name: Trivy - imagem Docker
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: task-api:${{ github.sha }}
-          severity: CRITICAL
-          exit-code: "1"
-          ignore-unfixed: true
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.57.1 \
+            image --severity CRITICAL --exit-code 1 --ignore-unfixed \
+            task-api:${{ github.sha }}
 
   # ---------- Gate 3: Gitleaks (codigo + historico) ----------
   gitleaks:
