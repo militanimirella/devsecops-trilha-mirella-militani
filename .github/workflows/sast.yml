@@ -38,17 +38,21 @@ jobs:
 
       - name: Trivy - dependencias (filesystem)
         run: |
-          docker run --rm -v "$PWD/app:/project" aquasec/trivy:0.57.1 \
-            fs --severity CRITICAL --exit-code 1 --ignore-unfixed /project
+          docker run --rm -v trivy-cache:/trivy-cache -v "$PWD/app:/project" \
+            aquasec/trivy:0.57.1 fs --cache-dir /trivy-cache \
+            --db-repository ghcr.io/aquasecurity/trivy-db:2 \
+            --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
+            --severity CRITICAL --exit-code 1 --ignore-unfixed /project
 
       - name: Build da imagem Docker
         run: docker build -t task-api:${{ github.sha }} app
 
       - name: Trivy - imagem Docker
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-            aquasec/trivy:0.57.1 \
-            image --severity CRITICAL --exit-code 1 --ignore-unfixed \
+          docker run --rm -v trivy-cache:/trivy-cache \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.57.1 image --cache-dir /trivy-cache --skip-db-update \
+            --severity CRITICAL --exit-code 1 --ignore-unfixed \
             task-api:${{ github.sha }}
 
   # ---------- Gate 3: Gitleaks (codigo + historico) ----------
